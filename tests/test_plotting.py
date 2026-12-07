@@ -313,6 +313,75 @@ def test_plot_mpl_tree_scalars_coloring_runs():
     plt.close(ax.figure)
 
 
+def test_plot_mpl_tree_flat_tree_raises_no_singular_limit_warning():
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ax = plot_mpl_tree(_small_geom_tree())  # Z span 0
+    plt.close(ax.figure)
+
+
+def test_plot_mpl_tree_overlay_keeps_every_tree_in_view():
+    # MATLAB's `hold on`: the second tree must widen the limits, not replace them
+    t1 = _small_geom_tree()
+    t2 = tran_tree(_small_geom_tree(), [20.0, 0.0, 0.0])
+    ax = plot_mpl_tree(t1)
+    plot_mpl_tree(t2, ax=ax)
+    assert ax.get_xlim()[0] <= 0.0 and ax.get_xlim()[1] >= 26.0
+    box = ax.get_box_aspect()
+    assert box[0] / box[1] == pytest.approx(26.0 / 4.0, rel=1e-3)
+    plt.close(ax.figure)
+
+
+def test_plot_mpl_tree_leaves_caller_fixed_limits_alone():
+    fig = plt.figure()
+    ax = fig.add_subplot(projection="3d")
+    ax.set_xlim(-100, 300)
+    plot_mpl_tree(_small_geom_tree(), ax=ax)
+    assert ax.get_xlim() == (-100, 300)
+    assert ax.get_ylim()[0] <= 0.0 and ax.get_ylim()[1] >= 4.0  # Y still follows the tree
+    plt.close(fig)
+
+
+def test_plot_mpl_tree_dim2_draws_xy_projection_on_2d_axes():
+    tree = _small_geom_tree()
+    ax = plot_mpl_tree(tree, dim=2, color="red")
+    assert ax.name == "rectilinear"
+    assert ax.get_aspect() == 1.0
+    (lc,) = ax.collections
+    segments = np.asarray(lc.get_segments())
+    assert segments.shape == (4, 2, 2)  # 4 segments, XY only
+    x0, x1 = ax.get_xlim()
+    y0, y1 = ax.get_ylim()
+    assert x0 <= 0.0 and x1 >= 6.0 and y0 <= 0.0 and y1 >= 4.0
+    plt.close(ax.figure)
+
+
+def test_plot_mpl_tree_dim2_overlay_and_fixed_limits():
+    t1 = _small_geom_tree()
+    t2 = tran_tree(_small_geom_tree(), [20.0, 0.0, 0.0])
+    ax = plot_mpl_tree(t1, dim=2)
+    plot_mpl_tree(t2, ax=ax, dim=2)
+    assert ax.get_xlim()[0] <= 0.0 and ax.get_xlim()[1] >= 26.0
+    plt.close(ax.figure)
+
+    _, ax = plt.subplots()
+    ax.set_xlim(-100, 300); ax.set_ylim(-100, 300)
+    plot_mpl_tree(t1, ax=ax, dim=2)
+    assert ax.get_xlim() == (-100, 300) and ax.get_ylim() == (-100, 300)
+    plt.close(ax.figure)
+
+
+def test_plot_mpl_tree_rejects_axes_of_the_wrong_kind():
+    _, ax2d = plt.subplots()
+    with pytest.raises(ValueError, match="3D"):
+        plot_mpl_tree(_small_geom_tree(), ax=ax2d)
+    with pytest.raises(ValueError, match="dim must be"):
+        plot_mpl_tree(_small_geom_tree(), dim=4)
+    plt.close("all")
+
+
 def test_dA_tree_runs():
     tree = sample_tree()
     ax = dA_tree(tree)

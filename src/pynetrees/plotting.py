@@ -663,16 +663,46 @@ def chull_tree(tree: Tree, nodes=None, plotter=None, color="black",
 
 @accepts_population
 @empty_safe("none")
-def plot_mpl_tree(tree: Tree, ax=None, color="black", scalars=None, cmap: str = "viridis", linewidth: float = 1.0, nodes=None):
-    """Quick line-only 3D render via matplotlib (no diameter, no GPU
+def plot_mpl_tree(tree: Tree, ax=None, color="black", scalars=None, cmap: str = "viridis",
+                  linewidth: float = 1.0, nodes=None, *, dim: int = 3):
+    """Quick line-only render via matplotlib (no diameter, no GPU
     acceleration -- see this module's docstring for why `plot_tree`
     (PyVista) is the recommended path for anything but a fast preview).
-    Fixes matplotlib's well-known default 3D aspect-ratio distortion via
-    `set_box_aspect`, so anatomy isn't visually stretched. Returns the Axes.
+
+    Parameters
+    ----------
+    tree : Tree or list of Tree
+    ax : matplotlib Axes, optional
+        Draw into this Axes (MATLAB's ``hold on``): 3D for ``dim=3``, an
+        ordinary 2D Axes for ``dim=2``. A new figure is made if omitted.
+    color, scalars, cmap, linewidth, nodes
+        One flat colour, or per-node ``scalars`` through ``cmap``; line width
+        in points; draw only these nodes' segments.
+    dim : {2, 3}, keyword-only, default 3
+        ``3`` draws in an ``mplot3d`` Axes, with the box aspect set from the
+        axis limits so anatomy isn't stretched. ``2`` draws the XY
+        projection on a 2D Axes with equal aspect -- MATLAB's ``'-2l'``, and
+        the form for flat publication panels: it saves as plain vector paths
+        and its scale is set by the Axes alone, where a 3D Axes adds padding
+        and a view to manage.
+
+    Returns
+    -------
+    matplotlib.axes.Axes
+
+    Notes
+    -----
+    Drawing into an Axes that already holds trees widens its limits to cover
+    all of them, rather than resetting them to the latest tree. An axis
+    whose limits the caller fixed (``set_xlim`` etc., which switches
+    autoscaling off) is left alone. With ``dim=3`` the box aspect is computed
+    from the limits at the time of the call, so re-run ``set_box_aspect``
+    after changing limits yourself; ``dim=2`` keeps equal scaling
+    automatically.
     """
     import matplotlib.pyplot as plt
-    from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
+    dim = resolve_dim(dim, default=3)
     N = tree.n_nodes
     idpar = idpar_tree(tree)
     nodes = np.arange(N) if nodes is None else np.asarray(nodes)
@@ -682,24 +712,58 @@ def plot_mpl_tree(tree: Tree, ax=None, color="black", scalars=None, cmap: str = 
     ends = np.column_stack([tree.X[non_root], tree.Y[non_root], tree.Z[non_root]])
     segments = np.stack([starts, ends], axis=1)
 
+    if ax is not None and (getattr(ax, "name", "") == "3d") != (dim == 3):
+        kind = "a 3D" if dim == 3 else "a 2D"
+        raise ValueError(f"dim={dim} draws into {kind} Axes; got a {getattr(ax, 'name', '?')!r} Axes")
+
+    if dim == 2:
+        from matplotlib.collections import LineCollection
+
+        if ax is None:
+            _, ax = plt.subplots()
+        lc = LineCollection(segments[:, :, :2], linewidths=linewidth)
+        _color_collection(lc, color, scalars, cmap, non_root)
+        ax.add_collection(lc)  # updates the data limits, so autoscaling covers every tree drawn
+        ax.autoscale_view()
+        ax.set_aspect("equal")
+        return ax
+
+    from mpl_toolkits.mplot3d.art3d import Line3DCollection
+
     if ax is None:
         fig = plt.figure()
         ax = fig.add_subplot(projection="3d")
-
     lc = Line3DCollection(segments, linewidths=linewidth)
+    _color_collection(lc, color, scalars, cmap, non_root)
+    ax.add_collection3d(lc)
+
+    # union with what earlier calls drew here; mplot3d's own data limits are
+    # not updated by add_collection3d on every supported matplotlib
+    points = segments.reshape(-1, 3) if len(segments) else np.column_stack(
+        [tree.X[nodes], tree.Y[nodes], tree.Z[nodes]])
+    lo, hi = points.min(axis=0), points.max(axis=0)
+    previous = getattr(ax, "_pynetrees_extent", None)
+    if previous is not None:
+        lo, hi = np.minimum(lo, previous[0]), np.maximum(hi, previous[1])
+    ax._pynetrees_extent = (lo, hi)
+    # a flat axis gets a tiny width instead of a singular (lo == hi) limit
+    pad = 1e-9 * max(float(np.max(hi - lo)), 1.0)
+    for setter, auto, a, b in zip((ax.set_xlim, ax.set_ylim, ax.set_zlim),
+                                  (ax.get_autoscalex_on(), ax.get_autoscaley_on(), ax.get_autoscalez_on()),
+                                  lo, hi):
+        if auto:
+            setter(a - pad if a == b else a, b + pad if a == b else b, auto=None)  # auto=None: stay autoscaling
+    spans = [b - a for a, b in (ax.get_xlim(), ax.get_ylim(), ax.get_zlim())]
+    ax.set_box_aspect([max(s, 1e-9 * max(spans)) for s in spans])
+    return ax
+
+
+def _color_collection(lc, color, scalars, cmap, non_root):
     if scalars is not None:
         lc.set_array(np.asarray(scalars)[non_root])
         lc.set_cmap(cmap)
     else:
         lc.set_color(color)
-    ax.add_collection3d(lc)
-
-    ax.set_xlim(tree.X.min(), tree.X.max())
-    ax.set_ylim(tree.Y.min(), tree.Y.max())
-    ax.set_zlim(tree.Z.min(), tree.Z.max())
-    spans = [max(np.ptp(tree.X), 1e-9), max(np.ptp(tree.Y), 1e-9), max(np.ptp(tree.Z), 1e-9)]
-    ax.set_box_aspect(spans)
-    return ax
 
 
 @accepts_population

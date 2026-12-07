@@ -48,6 +48,9 @@ follows MATLAB by default, and `strict_mplen=True` gives a hard limit.
 - `sholl_tree`, `bin_tree`, `vonMises_tree`, `bf_tree` and `stats_tree` accept any
   nesting and tolerate empty trees.
 - `boundary_tree` fills enclosed voids, as `boundary.m` does.
+- `plot_mpl_tree` into an Axes that already holds trees widens the limits to cover all
+  of them instead of resetting them to the latest tree (MATLAB's `hold on`), leaves
+  limits the caller fixed alone, and no longer warns about singular z-limits on flat trees.
 
 ### Added
 
@@ -61,6 +64,7 @@ follows MATLAB by default, and `strict_mplen=True` gives a hard limit.
 - `load_neurolucida` builds somata from contours, reads spines and markers, joins each
   tree to its nearest soma, and has `one_soma=` and `full_output=`.
 - `plot_tree`: `mode="blatt"`, `mode="quiver"`, `dim=2`, and `lighting=`, off by default.
+- `plot_mpl_tree(dim=2)` draws the XY projection on an ordinary 2D Axes with equal aspect.
 - `plot_sholl_tree`, electrode styles for `pointer_tree`, and `offset`/`wscale`/
   `horizontal` for `dendrogram_tree`.
 - `cyl_tree(adjacency=True)`, `boundary_tree(reduce=)` and
